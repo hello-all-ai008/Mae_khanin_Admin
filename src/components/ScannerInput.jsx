@@ -21,6 +21,17 @@ import { warmUpDetector } from '../lib/scanner/detector';
 const SUCCESS_VIBRATE_MS = 60;
 const MIN_VIEWPORT_HEIGHT = '200px';
 const VIEW_SIZE_HEIGHTS = { compact: '260px', standard: '380px', large: '540px' };
+// Square viewport keeps the scan result and controls on screen on tall phones (portrait streams are 9:16).
+const SQUARE_MAX_SIZE = '420px';
+const VIEW_SIZE_STORAGE_KEY = 'trail_camera_view_size_v2';
+const VIEW_SIZE_ORDER = ['square', 'standard', 'large', 'compact', 'auto'];
+const VIEW_SIZE_LABELS = {
+  square: '⬛ สี่เหลี่ยม',
+  standard: '🔍 พอดี',
+  large: '🔍 ใหญ่',
+  compact: '🔍 กะทัดรัด',
+  auto: '📐 จอเต็ม'
+};
 
 const CAMERA_ERROR_MESSAGES = {
   permission: 'ไม่ได้รับอนุญาตให้ใช้กล้อง — กรุณาอนุญาตการเข้าถึงกล้องในการตั้งค่าเบราว์เซอร์ แล้วกด "ลองใหม่" (ยังพิมพ์เลข BIB ด้วยมือได้)',
@@ -44,10 +55,15 @@ export default function ScannerInput({ onScan }) {
     return localStorage.getItem('trail_camera_facing') || 'environment';
   });
 
-  // View Size: 'auto' (เต็มจอ ไม่ครอปตัด - ค่าเริ่มต้น) | 'standard' (380px) | 'compact' (260px) | 'large' (540px)
+  // View Size: 'square' (default) | 'standard' (380px) | 'large' (540px) | 'compact' (260px) | 'auto' (full natural height)
+  // New storage key so devices that saved the old full-height default start on the square view.
   const [viewSize, setViewSize] = useState(() => {
-    const saved = localStorage.getItem('trail_camera_view_size');
-    return (saved && ['auto', 'standard', 'compact', 'large'].includes(saved)) ? saved : 'auto';
+    try {
+      const saved = localStorage.getItem(VIEW_SIZE_STORAGE_KEY);
+      return VIEW_SIZE_ORDER.includes(saved) ? saved : 'square';
+    } catch {
+      return 'square';
+    }
   });
 
   // Sound Feedback
@@ -82,7 +98,11 @@ export default function ScannerInput({ onScan }) {
   }, [facingMode]);
 
   useEffect(() => {
-    localStorage.setItem('trail_camera_view_size', viewSize);
+    try {
+      localStorage.setItem(VIEW_SIZE_STORAGE_KEY, viewSize);
+    } catch {
+      // Storage unavailable (private mode): the choice just isn't remembered.
+    }
   }, [viewSize]);
 
 
@@ -241,8 +261,10 @@ export default function ScannerInput({ onScan }) {
     focusAt((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
   };
 
+  const isSquare = viewSize === 'square';
   const isFixedHeight = viewSize !== 'auto';
-  const viewHeight = VIEW_SIZE_HEIGHTS[viewSize];
+  const viewHeight = isSquare ? undefined : VIEW_SIZE_HEIGHTS[viewSize];
+  const nextViewSize = VIEW_SIZE_ORDER[(VIEW_SIZE_ORDER.indexOf(viewSize) + 1) % VIEW_SIZE_ORDER.length];
 
   return (
     <div className="scan-wrapper" style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
@@ -463,11 +485,11 @@ export default function ScannerInput({ onScan }) {
               {/* View Size Toggle */}
               <button 
                 type="button"
-                onClick={() => setViewSize(viewSize === 'auto' ? 'standard' : (viewSize === 'standard' ? 'large' : (viewSize === 'large' ? 'compact' : 'auto')))}
+                onClick={() => setViewSize(nextViewSize)}
                 title="ปรับขนาดความสูงของหน้าต่างกล้อง"
                 style={{ padding: '4px 8px', borderRadius: '6px', border: 'none', background: '#334155', color: '#cbd5e1', cursor: 'pointer', fontSize: '11px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
               >
-                {viewSize === 'auto' ? '📐 จอเต็ม' : (viewSize === 'compact' ? '🔍 กะทัดรัด' : (viewSize === 'large' ? '🔍 ใหญ่' : '🔍 พอดี'))}
+                {VIEW_SIZE_LABELS[viewSize]}
               </button>
             </div>
           </div>
@@ -478,9 +500,11 @@ export default function ScannerInput({ onScan }) {
             style={{ 
               position: 'relative', 
               width: '100%', 
-              maxWidth: '100%',
-              height: isFixedHeight ? viewHeight : 'auto',
-              minHeight: MIN_VIEWPORT_HEIGHT,
+              maxWidth: isSquare ? `min(100%, ${SQUARE_MAX_SIZE})` : '100%',
+              margin: isSquare ? '0 auto' : undefined,
+              aspectRatio: isSquare ? '1 / 1' : undefined,
+              height: isSquare ? 'auto' : (isFixedHeight ? viewHeight : 'auto'),
+              minHeight: isSquare ? undefined : MIN_VIEWPORT_HEIGHT,
               overflow: 'hidden', 
               background: '#000',
               boxSizing: 'border-box'
@@ -501,7 +525,7 @@ export default function ScannerInput({ onScan }) {
                 playsInline
                 muted
                 autoPlay
-                style={{ display: 'block', width: '100%', height: isFixedHeight ? '100%' : 'auto', minHeight: MIN_VIEWPORT_HEIGHT, objectFit: 'cover', background: '#000' }}
+                style={{ display: 'block', width: '100%', height: isFixedHeight ? '100%' : 'auto', minHeight: isSquare ? undefined : MIN_VIEWPORT_HEIGHT, objectFit: 'cover', background: '#000' }}
               />
               <canvas
                 ref={overlayRef}
