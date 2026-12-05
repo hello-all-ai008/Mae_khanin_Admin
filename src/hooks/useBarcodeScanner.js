@@ -51,6 +51,9 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
   const hardwareZoomRef = useRef(1);
   const zoomRequestRef = useRef(0);
   const detectorRef = useRef(null);
+  // The getUserMedia call still pending. Shared across effect runs (facing switch, retry)
+  // so a new start waits for it instead of opening a second capture in parallel.
+  const pendingOpenRef = useRef(null);
 
   // Hardware zoom first; on failure fall back to CSS scale relative to the hardware level in effect.
   // Only the latest request, and only for the track it was issued on, may commit its result.
@@ -201,10 +204,27 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
     };
 
     const start = async () => {
+      // A hidden page holds no camera; the visibilitychange handler starts it later.
+      if (document.hidden) return;
+      // Never open a second stream while one is live: phones reject it and the old track stays on.
+      if (stream) release();
       const mySession = (session += 1);
       setError(null);
+      const previousOpen = pendingOpenRef.current;
+      if (previousOpen) {
+        // The earlier start is now stale and stops its own stream once the open settles.
+        await previousOpen.catch(() => {});
+        if (mySession !== session) return;
+      }
       try {
-        const opened = await openStream(facingMode);
+        const opening = openStream(facingMode);
+        pendingOpenRef.current = opening;
+        let opened;
+        try {
+          opened = await opening;
+        } finally {
+          if (pendingOpenRef.current === opening) pendingOpenRef.current = null;
+        }
         if (mySession !== session) {
           stopStream(opened);
           return;

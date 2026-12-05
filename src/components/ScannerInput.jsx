@@ -17,6 +17,7 @@ import { normalizeScannedBib, smartFindRunner } from '../lib/bibUtils';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { createScanGate } from '../lib/scanner/scanGate';
 import { warmUpDetector } from '../lib/scanner/detector';
+import { mapTapToVideoPoint } from '../lib/scanner/tapFocus';
 
 const SUCCESS_VIBRATE_MS = 60;
 const MIN_VIEWPORT_HEIGHT = '200px';
@@ -254,11 +255,20 @@ export default function ScannerInput({ onScan }) {
     setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
   };
 
-  // Tap-to-focus: map the tap to a normalized point inside the viewport
+  // Tap-to-focus: map the tap through the CSS zoom and object-fit crop to a sensor point
   const handleViewportTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    focusAt((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    const video = videoRef.current;
+    const point = mapTapToVideoPoint({
+      tapX: e.clientX - rect.left,
+      tapY: e.clientY - rect.top,
+      // offsetWidth/Height are the unscaled layout size (ignore the CSS transform)
+      box: { width: video?.offsetWidth || rect.width, height: video?.offsetHeight || rect.height },
+      videoWidth: video?.videoWidth || 0,
+      videoHeight: video?.videoHeight || 0,
+      cssZoom,
+    });
+    if (point) focusAt(point.x, point.y);
   };
 
   const isSquare = viewSize === 'square';
