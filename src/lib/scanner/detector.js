@@ -1,12 +1,17 @@
 // Detector selection: native BarcodeDetector first, zxing-wasm ponyfill as fallback.
 
-export const ONE_D_FORMATS = Object.freeze([
-  'code_128',
-  'code_39',
-  'ean_13',
-  'ean_8',
-  'upc_a',
-  'upc_e',
+// Matrix (2D) codes carry error correction, so one read is trusted. Every other
+// format is treated as linear and must be confirmed: the zxing ponyfill can
+// report variants such as code_39_extended, code_32 or pzn when code_39 is
+// requested, and an unknown format must never skip the confirmation step.
+export const TWO_D_FORMATS = Object.freeze([
+  'qr_code',
+  'micro_qr_code',
+  'rm_qr_code',
+  'data_matrix',
+  'aztec',
+  'pdf417',
+  'maxi_code',
 ]);
 
 // Same set as the previous html5-qrcode setup. itf, codabar and code_93 are
@@ -27,7 +32,7 @@ export const DETECTOR_FORMATS = Object.freeze([
 const REQUIRED_NATIVE_FORMATS = Object.freeze(['qr_code', 'code_128']);
 
 export function isOneDimensional(format) {
-  return ONE_D_FORMATS.includes(format);
+  return !TWO_D_FORMATS.includes(format);
 }
 
 let ponyfillImportPromise = null;

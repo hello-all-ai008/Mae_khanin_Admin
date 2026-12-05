@@ -53,6 +53,23 @@ describe('isOneDimensional', () => {
     expect(isOneDimensional('qr_code')).toBe(false);
     expect(isOneDimensional('pdf417')).toBe(false);
   });
+
+  it('treats Code 39 variants reported by the zxing ponyfill as linear', () => {
+    for (const format of ['code_39_standard', 'code_39_extended', 'code_32', 'pzn']) {
+      expect(isOneDimensional(format)).toBe(true);
+    }
+  });
+
+  it('requires confirmation for unknown formats instead of trusting them', () => {
+    expect(isOneDimensional('some_future_format')).toBe(true);
+    expect(isOneDimensional(undefined)).toBe(true);
+  });
+
+  it('keeps every matrix format single-read', () => {
+    for (const format of ['qr_code', 'micro_qr_code', 'rm_qr_code', 'data_matrix', 'aztec', 'pdf417', 'maxi_code']) {
+      expect(isOneDimensional(format)).toBe(false);
+    }
+  });
 });
 
 describe('createDetector', () => {

@@ -71,6 +71,8 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
 
     let session = 0;
     let stream = null;
+    // The getUserMedia call still pending, so a second start waits instead of opening in parallel.
+    let pendingOpen = null;
     let loopHandle = null;
     let fadeTimer = null;
     const confirmer = createScanConfirmer();
@@ -201,10 +203,26 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
     };
 
     const start = async () => {
+      // A hidden page holds no camera; the visibilitychange handler starts it later.
+      if (document.hidden) return;
+      // Never open a second stream while one is live: phones reject it and the old track stays on.
+      if (stream) release();
       const mySession = (session += 1);
       setError(null);
+      if (pendingOpen) {
+        // The earlier start is now stale and stops its own stream once the open settles.
+        await pendingOpen.catch(() => {});
+        if (mySession !== session) return;
+      }
       try {
-        const opened = await openStream(facingMode);
+        const opening = openStream(facingMode);
+        pendingOpen = opening;
+        let opened;
+        try {
+          opened = await opening;
+        } finally {
+          if (pendingOpen === opening) pendingOpen = null;
+        }
         if (mySession !== session) {
           stopStream(opened);
           return;
