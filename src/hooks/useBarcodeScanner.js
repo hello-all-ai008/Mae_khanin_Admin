@@ -51,6 +51,9 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
   const hardwareZoomRef = useRef(1);
   const zoomRequestRef = useRef(0);
   const detectorRef = useRef(null);
+  // The getUserMedia call still pending. Shared across effect runs (facing switch, retry)
+  // so a new start waits for it instead of opening a second capture in parallel.
+  const pendingOpenRef = useRef(null);
 
   // Hardware zoom first; on failure fall back to CSS scale relative to the hardware level in effect.
   // Only the latest request, and only for the track it was issued on, may commit its result.
@@ -71,8 +74,6 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
 
     let session = 0;
     let stream = null;
-    // The getUserMedia call still pending, so a second start waits instead of opening in parallel.
-    let pendingOpen = null;
     let loopHandle = null;
     let fadeTimer = null;
     const confirmer = createScanConfirmer();
@@ -209,19 +210,20 @@ export function useBarcodeScanner({ enabled, facingMode, videoRef, overlayRef, o
       if (stream) release();
       const mySession = (session += 1);
       setError(null);
-      if (pendingOpen) {
+      const previousOpen = pendingOpenRef.current;
+      if (previousOpen) {
         // The earlier start is now stale and stops its own stream once the open settles.
-        await pendingOpen.catch(() => {});
+        await previousOpen.catch(() => {});
         if (mySession !== session) return;
       }
       try {
         const opening = openStream(facingMode);
-        pendingOpen = opening;
+        pendingOpenRef.current = opening;
         let opened;
         try {
           opened = await opening;
         } finally {
-          if (pendingOpen === opening) pendingOpen = null;
+          if (pendingOpenRef.current === opening) pendingOpenRef.current = null;
         }
         if (mySession !== session) {
           stopStream(opened);
